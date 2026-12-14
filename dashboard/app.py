@@ -3,10 +3,18 @@ from __future__ import annotations
 import csv
 import io
 import json
+import sys
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
 import streamlit as st
+
+# Streamlit Cloud may put dashboard/ rather than the repository root on
+# sys.path because this entrypoint lives in a subdirectory.
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.data_generation.generator import SyntheticDataGenerator
 from src.evaluation.evaluator import Evaluator
