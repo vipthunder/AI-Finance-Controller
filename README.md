@@ -58,13 +58,15 @@ The system needs to handle these cases without creating incorrect financial matc
 # Architecture
 ## AI Finance Controller — System Architecture
 
+## AI Finance Controller — System Architecture
+
 ```mermaid
 flowchart TD
     A["Financial Data Sources<br/>Bank Statements · Ledger · Invoices"]
     B["Ingestion & Normalizer<br/>Canonical Vendor Catalog · Legal Suffix Stripping"]
     C["Multi-Signal Candidate Generator<br/>Reference · Entity · Proximity Blocking"]
     D["Exact Matcher"]
-    E["Fuzzy Scorer (RapidFuzz)"]
+    E["Fuzzy Scorer · RapidFuzz"]
     F{"Fuzzy Score"}
     G["Direct Fuzzy Match"]
     H["AI Verifier<br/>LLMProvider Abstraction · Gemini"]
@@ -107,9 +109,15 @@ flowchart TD
     O --> Q
     P --> Q
 
-    classDef monochrome fill:#ffffff,stroke:#000000,color:#000000,stroke-width:1.5px;
-    class A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P,Q monochrome;
-    linkStyle default stroke:#000000,stroke-width:1.5px;
+    classDef standard fill:#F8FAFC,stroke:#9CA3AF,color:#1F2937,stroke-width:1.5px;
+    classDef decision fill:#E5E7EB,stroke:#6B7280,color:#111827,stroke-width:1.5px;
+    classDef output fill:#FFFFFF,stroke:#6B7280,color:#111827,stroke-width:2px;
+
+    class A,B,C,D,E,G,H,J,K,M,N,P standard;
+    class F,I,L decision;
+    class O,Q output;
+
+    linkStyle default stroke:#9CA3AF,stroke-width:1.5px;
 ```
 ---
 
