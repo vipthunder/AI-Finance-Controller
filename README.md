@@ -57,11 +57,11 @@ The system needs to handle these cases without creating incorrect financial matc
 
 # Architecture
 
-i need this in same fashino                         [ Ingestion & Normalizer ] 
+                   [ Ingestion & Normalizer ] 
                   (Canonical Vendor Catalog & Legal Suffix Stripping)
                                    │
                                    ▼
-[ Multi-Signal Candidate Generator (Blocking) ] ──(Reference, Entity, Proximity Blocking)
+     [ Multi-Signal Candidate Generator (Blocking) ] ──(Reference, Entity, Proximity Blocking)
                                    │
                                    ▼
                           [ Exact Matcher ] ──────────(Exact Pairs)─────────────┐
