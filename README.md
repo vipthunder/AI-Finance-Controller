@@ -56,8 +56,61 @@ The system needs to handle these cases without creating incorrect financial matc
 ---
 
 # Architecture
+## AI Finance Controller — System Architecture
 
-<img width="1120" height="4024" alt="image" src="https://github.com/user-attachments/assets/723ec506-9ebc-4160-9196-968d222040bd" />
+```mermaid
+flowchart TD
+    A["Financial Data Sources<br/>Bank Statements · Ledger · Invoices"]
+    B["Ingestion & Normalizer<br/>Canonical Vendor Catalog · Legal Suffix Stripping"]
+    C["Multi-Signal Candidate Generator<br/>Reference · Entity · Proximity Blocking"]
+    D["Exact Matcher"]
+    E["Fuzzy Scorer (RapidFuzz)"]
+    F{"Fuzzy Score"}
+    G["Direct Fuzzy Match"]
+    H["AI Verifier<br/>LLMProvider Abstraction · Gemini"]
+    I{"AI Confidence"}
+    J["Collision & Competition Policy<br/>Losing Matches → SUPERSEDED"]
+    K["Authoritative Deterministic Validator<br/>Amounts · Dates · Currencies · Duplicate Clones"]
+    L{"Validation Result"}
+    M["Decision Controller"]
+    N["Exception Investigator"]
+    O["Resolved Match"]
+    P["Human Escalation Queue"]
+    Q["Immutable Audit Trail<br/>audit.json · decisions.json"]
+
+    A --> B
+    B --> C
+    C --> D
+
+    D -->|Exact Pairs| K
+    D -->|Unmatched Candidates| E
+
+    E --> F
+    F -->|Score >= 0.85| G
+    F -->|0.50 <= Score < 0.85| H
+    F -->|Score < 0.50| N
+
+    G --> J
+    H --> I
+    I -->|Confidence >= 0.75| J
+    I -->|Confidence < 0.75| N
+
+    J --> K
+    K --> L
+
+    L -->|PASS| M
+    L -->|FAIL| N
+
+    M --> O
+    N --> P
+
+    O --> Q
+    P --> Q
+
+    classDef monochrome fill:#ffffff,stroke:#000000,color:#000000,stroke-width:1.5px;
+    class A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P,Q monochrome;
+    linkStyle default stroke:#000000,stroke-width:1.5px;
+```
 ---
 
 # How It Works
