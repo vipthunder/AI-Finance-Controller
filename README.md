@@ -56,69 +56,53 @@ The system needs to handle these cases without creating incorrect financial matc
 ---
 
 # Architecture
-## AI Finance Controller — System Architecture
 
-## AI Finance Controller — System Architecture
-
-```mermaid
-flowchart TD
-    A["Financial Data Sources<br/>Bank Statements · Ledger · Invoices"]
-    B["Ingestion & Normalizer<br/>Canonical Vendor Catalog · Legal Suffix Stripping"]
-    C["Multi-Signal Candidate Generator<br/>Reference · Entity · Proximity Blocking"]
-    D["Exact Matcher"]
-    E["Fuzzy Scorer · RapidFuzz"]
-    F{"Fuzzy Score"}
-    G["Direct Fuzzy Match"]
-    H["AI Verifier<br/>LLMProvider Abstraction · Gemini"]
-    I{"AI Confidence"}
-    J["Collision & Competition Policy<br/>Losing Matches → SUPERSEDED"]
-    K["Authoritative Deterministic Validator<br/>Amounts · Dates · Currencies · Duplicate Clones"]
-    L{"Validation Result"}
-    M["Decision Controller"]
-    N["Exception Investigator"]
-    O["Resolved Match"]
-    P["Human Escalation Queue"]
-    Q["Immutable Audit Trail<br/>audit.json · decisions.json"]
-
-    A --> B
-    B --> C
-    C --> D
-
-    D -->|Exact Pairs| K
-    D -->|Unmatched Candidates| E
-
-    E --> F
-    F -->|Score >= 0.85| G
-    F -->|0.50 <= Score < 0.85| H
-    F -->|Score < 0.50| N
-
-    G --> J
-    H --> I
-    I -->|Confidence >= 0.75| J
-    I -->|Confidence < 0.75| N
-
-    J --> K
-    K --> L
-
-    L -->|PASS| M
-    L -->|FAIL| N
-
-    M --> O
-    N --> P
-
-    O --> Q
-    P --> Q
-
-    classDef standard fill:#F8FAFC,stroke:#9CA3AF,color:#1F2937,stroke-width:1.5px;
-    classDef decision fill:#E5E7EB,stroke:#6B7280,color:#111827,stroke-width:1.5px;
-    classDef output fill:#FFFFFF,stroke:#6B7280,color:#111827,stroke-width:2px;
-
-    class A,B,C,D,E,G,H,J,K,M,N,P standard;
-    class F,I,L decision;
-    class O,Q output;
-
-    linkStyle default stroke:#9CA3AF,stroke-width:1.5px;
-```
+i need this in same fashino                         [ Ingestion & Normalizer ] 
+                  (Canonical Vendor Catalog & Legal Suffix Stripping)
+                                   │
+                                   ▼
+[ Multi-Signal Candidate Generator (Blocking) ] ──(Reference, Entity, Proximity Blocking)
+                                   │
+                                   ▼
+                          [ Exact Matcher ] ──────────(Exact Pairs)─────────────┐
+                                   │                                            │
+                          (Unmatched Candidates)                                │
+                                   │                                            │
+                                   ▼                                            │
+                      [ Fuzzy Scorer (Rapidfuzz) ]                              │
+                                   │                                            │
+                  ┌────────────────┴────────────────────┐                       │
+                  │ Score >= 0.85       0.50 <= Score < 0.85                    │
+                  ▼                              ▼                              │
+          (Direct Fuzzy Match)            [ AI Verifier ]                       │
+                  │                        (LLMProvider Abstraction:            │
+                  │                          Gemini)                            │
+                  │                              │                              │
+                  │                       (Score >= 0.75)                       │
+                  │                              │                              │
+                  └──────────────────┬───────────┘                              │
+                                     ▼                                          │
+                       [ Collision & Competition Policy ]                       │
+                         (Losing matches → SUPERSEDED)                          │
+                                     │                                          │
+                                     ▼                                          │
+                       [ Authoritative Deterministic Validator ]  ◄─────────────┘
+                         (Amounts, Dates, Currencies, Duplicate Clones)
+                                     │
+                            ┌────────┴─────────┐
+                            │                  │
+                          PASS               FAIL
+                            │                  │
+                            ▼                  ▼
+                  [ Decision Controller ]  [ Exception Investigator ]
+                            │                  │
+                            ▼                  ▼
+                    (Resolved Match)      (Human Escalation Queue)
+                            │                  │
+                            └────────┬─────────┘
+                                     ▼
+                       [ Immutable Audit Trail ]
+                (outputs/audit/audit.json & decisions.json)
 ---
 
 # How It Works
