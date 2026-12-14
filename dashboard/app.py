@@ -1,256 +1,196 @@
 from __future__ import annotations
+
+import csv
+import io
 import json
-from typing import List, Dict, Any
-from rich.console import Console
-from rich.table import Table
-from rich.panel import Panel
-from rich.columns import Columns
-from rich.text import Text
+from typing import Any
 
-from src.evaluation.metrics import EvaluationMetrics
-from src.schemas.decisions import Decision
-from src.schemas.enums import ResolutionStatus
+import pandas as pd
+import streamlit as st
+
+from src.data_generation.generator import SyntheticDataGenerator
+from src.evaluation.evaluator import Evaluator
+from src.pipeline.reconciliation_pipeline import ReconciliationPipeline
+from src.schemas.ground_truth import GroundTruthStore
 
 
-class Dashboard:
-    def __init__(self, console: Console | None = None):
-        self.console = console or Console(legacy_windows=False, force_terminal=True)
+st.set_page_config(
+    page_title="AI Finance Controller",
+    page_icon="💼",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
 
-    def render(self, metrics: EvaluationMetrics, decisions: List[Decision] | None = None, title: str = "Dashboard"):
-        decisions = decisions or []
-        self.console.print()
-        self.console.rule(f"[bold bright_cyan]{title}[/bold bright_cyan]")
-        self.console.print()
+st.markdown(
+    """
+    <style>
+      .stApp { background: #f5f7fb; }
+      [data-testid="stSidebar"] { background: #101b32; }
+      [data-testid="stSidebar"] * { color: #eef3ff !important; }
+      .hero { padding: 1.45rem 1.7rem; border-radius: 18px;
+        background: linear-gradient(115deg,#101b32,#174c6b); color: white; margin-bottom: 1.2rem; }
+      .hero h1 { margin: 0; font-size: 2.1rem; }
+      .hero p { margin: .45rem 0 0; color: #d5e8f3; }
+      div[data-testid="stMetric"] { background: white; padding: 1rem;
+        border: 1px solid #e5eaf2; border-radius: 14px; }
+    </style>
+    <div class="hero">
+      <h1>AI Finance Controller</h1>
+      <p>Reconcile ledger, bank, and invoice records with explainable decisions and reviewable exceptions.</p>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
-        # ──── RECONCILIATION ────
-        recon = Table(title="RELATIONSHIP-LEVEL RECONCILIATION METRICS", show_header=True, header_style="bold magenta")
-        recon.add_column("Metric", style="white", min_width=28)
-        recon.add_column("Value", style="bright_yellow", justify="right")
-        recon.add_row("Precision", f"{metrics.precision:.4f}")
-        recon.add_row("Recall", f"{metrics.recall:.4f}")
-        recon.add_row("F1", f"{metrics.f1_score:.4f}")
-        recon.add_row("Raw Candidate Recall", f"{metrics.raw_candidate_recall:.4f}")
-        recon.add_row("Exact Match Coverage", f"{metrics.exact_match_coverage:.4f}")
-        recon.add_row("Fuzzy Resolution Coverage", f"{metrics.fuzzy_resolution_coverage:.4f}")
-        recon.add_row("Final Reconciliation Recall", f"{metrics.final_reconciliation_recall:.4f}")
-        recon.add_row("Auto-Resolution Precision", f"{metrics.auto_resolution_precision:.4f}")
-        self.console.print(recon)
-        self.console.print()
+st.sidebar.title("Reconciliation")
+mode = st.sidebar.radio("Choose data", ["Try the demo", "Upload CSV files"])
 
-        # ──── TRANSACTION LEVEL ────
-        tx_table = Table(title="TRANSACTION-LEVEL RECONCILIATION METRICS", show_header=True, header_style="bold bright_cyan")
-        tx_table.add_column("Metric", style="white", min_width=32)
-        tx_table.add_column("Value", style="bright_yellow", justify="right")
-        tx_table.add_row("Canonical Transactions", str(metrics.canonical_transactions))
-        tx_table.add_row("Fully Reconciled Transactions", str(metrics.fully_reconciled_transactions))
-        tx_table.add_row("Partially Reconciled Transactions", str(metrics.partially_reconciled_transactions))
-        tx_table.add_row("Unresolved Transactions", str(metrics.unresolved_transactions))
-        tx_table.add_row("Fully Reconciled Rate", f"{metrics.fully_reconciled_tx_rate:.2%}")
-        tx_table.add_row("Partial Transaction Coverage", f"{metrics.partial_transaction_coverage:.2%}")
-        self.console.print(tx_table)
-        self.console.print()
+EXPECTED_COLUMNS = {
+    "Ledger": {"ledger_id", "posting_date", "amount", "currency", "vendor_account", "reference"},
+    "Bank": {"transaction_id", "value_date", "settled_amount", "currency_code", "statement_narrative", "ref_code"},
+    "Invoices": {"internal_invoice_id", "invoice_date", "total_amount", "billing_currency", "supplier_name", "invoice_number"},
+}
 
-        # ──── AUTOMATION ────
-        auto = Table(title="AUTOMATION METRICS", show_header=True, header_style="bold green")
-        auto.add_column("Metric", style="white", min_width=28)
-        auto.add_column("Value", style="bright_cyan", justify="right")
-        auto.add_row("Auto-resolution rate", f"{metrics.auto_resolution_rate:.2%}")
-        auto.add_row("Auto-resolution precision", f"{metrics.auto_resolution_precision:.4f}")
-        auto.add_row("Auto-resolution recall", f"{metrics.auto_resolution_recall:.4f}")
-        self.console.print(auto)
-        self.console.print()
 
-        # ──── AI ────
-        ai = Table(title="AI METRICS (Mid-Band Reasoning)", show_header=True, header_style="bold blue")
-        ai.add_column("Metric", style="white", min_width=28)
-        ai.add_column("Value", style="bright_magenta", justify="right")
-        ai.add_row("AI provider mode", metrics.ai_provider_mode)
-        ai.add_row("AI model", metrics.ai_model)
-        ai.add_row("AI invocation count", str(metrics.ai_invocations_count))
-        ai.add_row("AI acceptance count", str(metrics.ai_accepted_count))
-        ai.add_row("AI committed count", str(metrics.ai_committed_count))
-        ai.add_row("AI superseded count", str(metrics.ai_superseded_count))
-        ai.add_row("AI validation failures", str(metrics.ai_validation_failed_count))
-        ai.add_row("AI failed count", str(metrics.ai_failed_count))
-        ai.add_row("AI recommendation precision", f"{metrics.ai_recommendation_precision:.4f}")
-        ai.add_row("AI recommendation recall", f"{metrics.ai_recommendation_recall:.4f}")
-        ai.add_row("AI latency (ms)", f"{metrics.ai_latency_ms:.2f}")
-        self.console.print(ai)
-        self.console.print()
+def parse_csv(upload: Any, label: str) -> list[dict[str, str]]:
+    try:
+        text = upload.getvalue().decode("utf-8-sig")
+        reader = csv.DictReader(io.StringIO(text))
+        rows = list(reader)
+    except (UnicodeDecodeError, csv.Error) as exc:
+        raise ValueError(f"{label}: could not read this CSV ({exc}). Save it as UTF-8 CSV and try again.") from exc
+    columns = set(reader.fieldnames or [])
+    missing = EXPECTED_COLUMNS[label] - columns
+    if missing:
+        raise ValueError(f"{label}: missing required columns: {', '.join(sorted(missing))}")
+    if not rows:
+        raise ValueError(f"{label}: the CSV has a header but no data rows.")
+    return rows
 
-        # ──── EXCEPTIONS SUMMARY ────
-        exc = Table(title="EXCEPTIONS SUMMARY", show_header=True, header_style="bold red")
-        exc.add_column("Metric", style="white", min_width=24)
-        exc.add_column("Value", style="bright_red", justify="right")
-        exc.add_row("Exception count", str(metrics.exceptions_count))
-        exc.add_row("Exception precision", f"{metrics.exception_precision:.4f}")
-        exc.add_row("Exception recall", f"{metrics.exception_recall:.4f}")
-        if metrics.exceptions_by_reason:
-            exc.add_row("", "", style="dim")
-            exc.add_row("[bold]Reasons", "[bold]Count", style="dim")
-            for reason, count in sorted(metrics.exceptions_by_reason.items(), key=lambda x: -x[1]):
-                exc.add_row(f"  {reason}", str(count))
-        self.console.print(exc)
-        self.console.print()
 
-        # ──── FINANCIAL ────
-        fin = Table(title="FINANCIAL METRICS", show_header=True, header_style="bold yellow")
-        fin.add_column("Metric", style="white", min_width=34)
-        fin.add_column("Value", style="bright_green", justify="right")
-        fin.add_row("Total Canonical Business Value", f"${metrics.total_canonical_value:,.2f}")
-        fin.add_row("Fully Reconciled Value (all records)", f"${metrics.fully_reconciled_value:,.2f}")
-        fin.add_row("Partially Reconciled Value (>=2 records)", f"${metrics.partially_reconciled_value:,.2f}")
-        fin.add_row("Unresolved Canonical Value", f"${metrics.unresolved_canonical_value:,.2f}")
-        fin.add_row("Incorrectly Matched Value (capital at risk)", f"${metrics.incorrectly_matched_value:,.2f}")
-        fin.add_row("Exception Source-Record Exposure", f"${metrics.exception_exposure_value:,.2f}")
-        fin.add_row("Full Value Reconciliation Rate", f"{metrics.full_value_reconciliation_rate:.2%}")
-        fin.add_row("Financial Value Coverage (Partial + Full)", f"{metrics.financial_value_coverage:.2%}")
-        fin.add_row("", "", style="dim")
-        fin.add_row("[dim]Source-level totals (sum across sources)", "[dim]", style="dim")
-        fin.add_row("  Source total value", f"${metrics.total_value:,.2f}")
-        fin.add_row("  Source matched value", f"${metrics.matched_value:,.2f}")
-        fin.add_row("  Source exception value", f"${metrics.exception_value:,.2f}")
-        fin.add_row("  Source value reconciliation rate", f"{metrics.value_reconciliation_rate:.2%}")
-        self.console.print(fin)
-        self.console.print()
+def run_reconciliation(ledger: list[dict], bank: list[dict], invoices: list[dict], truth: GroundTruthStore | None):
+    result = ReconciliationPipeline().run(ledger, bank, invoices)
+    metrics = Evaluator(truth).evaluate_pipeline_result(result) if truth is not None else None
+    st.session_state["reconciliation"] = {
+        "result": result,
+        "metrics": metrics,
+        "demo": truth is not None,
+        "source_counts": {"Ledger": len(ledger), "Bank": len(bank), "Invoices": len(invoices)},
+    }
 
-        # ──── FALSE-NEGATIVE DIAGNOSTICS ────
-        if metrics.fn_diagnostics:
-            fnd = Table(title="FALSE-NEGATIVE DIAGNOSTICS (Uncommitted Relationships)", show_header=True, header_style="bold bright_blue")
-            fnd.add_column("Cause / Stage", style="white", min_width=34)
-            fnd.add_column("Count", style="bright_yellow", justify="right")
-            for cause, count in metrics.fn_diagnostics.items():
-                fnd.add_row(cause, str(count))
-            self.console.print(fnd)
-            self.console.print()
 
-        # ──── DISCREPANCY BREAKDOWN ────
-        if metrics.discrepancy_metrics:
-            disc = Table(title="DISCREPANCY & CATEGORY BREAKDOWN", show_header=True, header_style="bold cyan")
-            disc.add_column("Category / Profile", style="white", min_width=24)
-            disc.add_column("Total Tx", style="bright_yellow", justify="right")
-            disc.add_column("Reconciled", style="bright_green", justify="right")
-            disc.add_column("Reconciliation Rate", style="bright_cyan", justify="right")
-            for cat, data in sorted(metrics.discrepancy_metrics.items()):
-                disc.add_row(
-                    cat,
-                    str(data.get("total_tx", 0)),
-                    str(data.get("reconciled_tx", 0)),
-                    f"{data.get('reconciliation_rate', 0.0):.1%}",
-                )
-            self.console.print(disc)
-            self.console.print()
+if mode == "Try the demo":
+    st.sidebar.markdown("Generate realistic sample transactions and compare the results against known answers.")
+    transaction_count = st.sidebar.slider("Sample transactions", 20, 200, 60, 10)
+    seed = st.sidebar.number_input("Random seed", min_value=0, max_value=999999, value=42)
+    run_clicked = st.sidebar.button("Run demo", type="primary", use_container_width=True)
+else:
+    st.sidebar.markdown("Upload one CSV for each source. The files need the column names shown below.")
+    ledger_file = st.sidebar.file_uploader("Ledger CSV", type="csv", key="ledger_upload")
+    bank_file = st.sidebar.file_uploader("Bank CSV", type="csv", key="bank_upload")
+    invoice_file = st.sidebar.file_uploader("Invoices CSV", type="csv", key="invoice_upload")
+    run_clicked = st.sidebar.button(
+        "Reconcile uploaded files", type="primary", use_container_width=True,
+        disabled=not all([ledger_file, bank_file, invoice_file]),
+    )
 
-        # ──── SAFETY ────
-        safe = Table(title="SAFETY METRICS", show_header=True, header_style="bold bright_red")
-        safe.add_column("Metric", style="white", min_width=24)
-        safe.add_column("Value", style="bright_white", justify="right")
-        safe.add_row("Duplicate escape rate", f"{metrics.duplicate_escape_rate:.4f}")
-        safe.add_row("Critical error rate", f"{metrics.critical_error_rate:.4f}")
-        safe.add_row("Silent-drop count", str(metrics.silent_drop_count))
-        self.console.print(safe)
-        self.console.print()
+if run_clicked:
+    try:
+        with st.spinner("Reconciling records and preparing the report…"):
+            if mode == "Try the demo":
+                dataset = SyntheticDataGenerator(seed=int(seed)).generate(int(transaction_count))
+                run_reconciliation(dataset.ledger_records, dataset.bank_records, dataset.invoice_records, dataset.ground_truth_store)
+            else:
+                ledger_rows = parse_csv(ledger_file, "Ledger")
+                bank_rows = parse_csv(bank_file, "Bank")
+                invoice_rows = parse_csv(invoice_file, "Invoices")
+                run_reconciliation(ledger_rows, bank_rows, invoice_rows, None)
+        st.success("Reconciliation finished.")
+    except (ValueError, KeyError, TypeError) as exc:
+        st.error(str(exc))
+    except Exception as exc:
+        st.error(f"The reconciliation could not be completed: {exc}")
 
-        # ──── PERFORMANCE & THROUGHPUT ────
-        perf = Table(title="PERFORMANCE & THROUGHPUT", show_header=True, header_style="bold bright_cyan")
-        perf.add_column("Metric", style="white", min_width=32)
-        perf.add_column("Value", style="bright_yellow", justify="right")
-        perf.add_row("Pipeline Execution Time", f"{metrics.processing_time_ms:.2f} ms")
-        perf.add_row("Pipeline Throughput (excl. dataset gen)", f"{metrics.throughput_records_per_sec:,.0f} rec/sec")
-        self.console.print(perf)
-        self.console.print()
+report = st.session_state.get("reconciliation")
+if report is None:
+    st.info("Choose **Try the demo** or upload three CSV files, then run a reconciliation from the sidebar.")
+    st.subheader("CSV formats for uploads")
+    st.caption("Each CSV must include these column names (additional columns are allowed). Dates may use YYYY-MM-DD or MM/DD/YYYY.")
+    st.code(
+        "Ledger:   ledger_id, posting_date, amount, currency, vendor_account, reference\n"
+        "Bank:     transaction_id, value_date, settled_amount, currency_code, statement_narrative, ref_code\n"
+        "Invoices: internal_invoice_id, invoice_date, total_amount, billing_currency, supplier_name, invoice_number",
+        language="text",
+    )
+else:
+    result = report["result"]
+    metrics = report["metrics"]
+    decisions = result.decisions
+    resolved = sum(d.status.value == "RESOLVED" for d in decisions)
+    exceptions = sum(d.status.value == "EXCEPTION" for d in decisions)
+    superseded = sum(d.status.value == "SUPERSEDED" for d in decisions)
+    records_total = sum(report["source_counts"].values())
 
-        # ──── ACTIONABLE EXCEPTION INVESTIGATION QUEUE ────
-        exceptions = [d for d in decisions if d.status == ResolutionStatus.EXCEPTION]
-        if exceptions:
-            exc_queue = Table(title="ACTIONABLE EXCEPTION INVESTIGATION QUEUE", show_header=True, header_style="bold red")
-            exc_queue.add_column("Record ID", style="cyan", min_width=18)
-            exc_queue.add_column("Reason Code", style="bright_red", min_width=18)
-            exc_queue.add_column("Confidence", style="yellow", justify="right")
-            exc_queue.add_column("Investigation Rationale / Next Steps", style="white", max_width=60)
+    if not report["demo"]:
+        st.info("Uploaded file results show operational counts. Precision, recall, and F1 need known matches (ground truth), which uploaded files do not provide.")
 
-            for d in exceptions[:15]:
-                reason = d.exception_reason.value if d.exception_reason else "UNKNOWN"
-                exc_queue.add_row(
-                    str(d.record_id),
-                    reason,
-                    f"{d.confidence:.2f}",
-                    d.rationale or "—"
-                )
-            if len(exceptions) > 15:
-                exc_queue.add_row(
-                    f"... and {len(exceptions) - 15} more records",
-                    "—",
-                    "—",
-                    "Exported to outputs/reports/exceptions.json",
-                    style="dim"
-                )
-            self.console.print(exc_queue)
-            self.console.print()
+    kpis = st.columns(5)
+    kpis[0].metric("Records", records_total)
+    kpis[1].metric("Resolved", resolved)
+    kpis[2].metric("Exceptions", exceptions)
+    kpis[3].metric("Superseded", superseded)
+    kpis[4].metric("Runtime", f"{result.processing_time_ms:.1f} ms")
 
-        # ──── Sample Resolved Decisions ────
-        resolved = [d for d in decisions if d.status == ResolutionStatus.RESOLVED]
-        if resolved:
-            d_table = Table(title="SAMPLE RESOLVED DECISIONS", show_header=True, header_style="bold green")
-            d_table.add_column("Record ID", style="cyan", max_width=25)
-            d_table.add_column("Status", style="green")
-            d_table.add_column("Stage", style="bright_cyan")
-            d_table.add_column("Matched With", style="white", max_width=25)
-            d_table.add_column("Confidence", style="bright_yellow", justify="right")
-            d_table.add_column("Rationale", style="dim", max_width=35)
+    if metrics is not None:
+        st.subheader("Accuracy against sample ground truth")
+        accuracy = st.columns(4)
+        accuracy[0].metric("Precision", f"{metrics.precision:.1%}")
+        accuracy[1].metric("Recall", f"{metrics.recall:.1%}")
+        accuracy[2].metric("F1 score", f"{metrics.f1_score:.1%}")
+        accuracy[3].metric("Candidate recall", f"{metrics.raw_candidate_recall:.1%}")
 
-            for d in resolved[:10]:
-                d_table.add_row(
-                    str(d.record_id),
-                    Text(d.status.value, style="green"),
-                    d.stage_resolved or "—",
-                    ", ".join(d.matched_with_ids) if d.matched_with_ids else "—",
-                    f"{d.confidence:.2f}",
-                    d.rationale[:35] if d.rationale else "—",
-                )
-            self.console.print(d_table)
+    left, right = st.columns(2)
+    with left:
+        st.subheader("Records by source")
+        st.bar_chart(pd.DataFrame({"Records": report["source_counts"]}))
+    with right:
+        st.subheader("Pipeline stages")
+        st.bar_chart(pd.DataFrame({"Matches": {
+            "Exact": result.exact_match_count,
+            "Fuzzy": result.fuzzy_match_count,
+            "AI verified": result.ai_match_count,
+        }}))
 
-        self.console.print()
-        self.console.rule("[dim]End of Report[/dim]")
-        self.console.print()
+    tab_decisions, tab_exceptions, tab_audit = st.tabs(["Decisions", "Exceptions", "Audit trail"])
+    decision_rows = [
+        {
+            "Record": d.record_id,
+            "Status": d.status.value,
+            "Matched with": ", ".join(d.matched_with_ids),
+            "Stage": d.stage_resolved or "—",
+            "Confidence": round(d.confidence, 3),
+            "Reason": d.exception_reason.value if d.exception_reason else d.rationale,
+        }
+        for d in decisions
+    ]
+    with tab_decisions:
+        st.dataframe(pd.DataFrame(decision_rows), use_container_width=True, hide_index=True)
+    with tab_exceptions:
+        exception_rows = [row for row in decision_rows if row["Status"] == "EXCEPTION"]
+        if exception_rows:
+            st.dataframe(pd.DataFrame(exception_rows), use_container_width=True, hide_index=True)
+        else:
+            st.success("No exceptions to review.")
+    with tab_audit:
+        audit_rows = [entry.model_dump(mode="json") for entry in result.audit_trail.entries]
+        st.caption(f"{len(audit_rows)} recorded events")
+        st.dataframe(pd.DataFrame(audit_rows), use_container_width=True, hide_index=True)
 
-    def export_json(self, metrics: EvaluationMetrics, filepath: str) -> None:
-        """Export metrics to a JSON file."""
-        import os
-        os.makedirs(os.path.dirname(filepath), exist_ok=True)
-        with open(filepath, "w", encoding="utf-8") as f:
-            json.dump(metrics.to_dict(), f, indent=2, default=str)
-        self.console.print(f"[dim]Metrics exported to {filepath}[/dim]")
-
-    def export_exceptions(self, decisions: List[Decision], filepath: str) -> None:
-        """Export per-record actionable exception queue to a JSON file."""
-        import os
-        os.makedirs(os.path.dirname(filepath), exist_ok=True)
-        exceptions = [
-            d.model_dump() if hasattr(d, "model_dump") else d.dict()
-            for d in decisions
-            if d.status == ResolutionStatus.EXCEPTION
-        ]
-        with open(filepath, "w", encoding="utf-8") as f:
-            json.dump(exceptions, f, indent=2, default=str)
-        self.console.print(f"[dim]Exceptions exported ({len(exceptions)} records) to {filepath}[/dim]")
-
-    def export_decisions(self, decisions: List[Decision], filepath: str) -> None:
-        """Export all terminal and superseded decisions to a JSON file."""
-        import os
-        os.makedirs(os.path.dirname(filepath), exist_ok=True)
-        dump = [d.model_dump() if hasattr(d, "model_dump") else d.dict() for d in decisions]
-        with open(filepath, "w", encoding="utf-8") as f:
-            json.dump(dump, f, indent=2, default=str)
-        self.console.print(f"[dim]Decisions exported ({len(dump)} records) to {filepath}[/dim]")
-
-    def export_audit_trail(self, audit_trail: Any, filepath: str) -> None:
-        """Export audit trail events to a JSON file."""
-        import os
-        os.makedirs(os.path.dirname(filepath), exist_ok=True)
-        dump = audit_trail.model_dump() if hasattr(audit_trail, "model_dump") else (
-            audit_trail.dict() if hasattr(audit_trail, "dict") else [e.dict() for e in audit_trail.entries]
-        )
-        with open(filepath, "w", encoding="utf-8") as f:
-            json.dump(dump, f, indent=2, default=str)
-        self.console.print(f"[dim]Audit trail exported to {filepath}[/dim]")
+    st.subheader("Download results")
+    downloads = st.columns(3)
+    downloads[0].download_button("Decisions JSON", json.dumps([d.model_dump(mode="json") for d in decisions], indent=2), "decisions.json", "application/json", use_container_width=True)
+    downloads[1].download_button("Audit trail JSON", json.dumps([e.model_dump(mode="json") for e in result.audit_trail.entries], indent=2), "audit-trail.json", "application/json", use_container_width=True)
+    downloads[2].download_button("Metrics JSON", json.dumps(metrics.to_dict() if metrics else {
+        "records": records_total, "resolved": resolved, "exceptions": exceptions,
+        "superseded": superseded, "processing_time_ms": result.processing_time_ms,
+    }, indent=2), "metrics.json", "application/json", use_container_width=True)

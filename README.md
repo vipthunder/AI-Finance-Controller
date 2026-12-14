@@ -870,6 +870,30 @@ pip install -e ".[dev]"
 
 # Running the Project
 
+## Run the Streamlit dashboard with Docker
+
+Build the image from the project folder:
+
+```bash
+docker build -t ai-finance-controller .
+```
+
+Start the app and open <http://localhost:8501>:
+
+```bash
+docker run --rm -p 8501:8501 ai-finance-controller
+```
+
+To publish it to Docker Hub, replace `YOUR_DOCKERHUB_USERNAME` with your Docker Hub username:
+
+```bash
+docker login
+docker tag ai-finance-controller YOUR_DOCKERHUB_USERNAME/ai-finance-controller:latest
+docker push YOUR_DOCKERHUB_USERNAME/ai-finance-controller:latest
+```
+
+The dashboard starts in demo mode. Select **Upload CSV files** in its sidebar to reconcile your own ledger, bank, and invoice files. The required CSV column names are listed in the app.
+
 ## Run the reconciliation pipeline
 
 ```bash
@@ -931,7 +955,7 @@ python -m pytest tests/ -v
 
 The current pipeline processes records in memory.
 
-It is designed around the included buildathon-scale workload.
+It is designed around the included small-scale workload.
 
 For larger datasets, candidate generation could be distributed.
 
