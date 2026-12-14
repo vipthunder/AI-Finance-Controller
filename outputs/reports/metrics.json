@@ -78,8 +78,8 @@
   "duplicate_escape_rate": 0.0,
   "critical_error_rate": 0.0,
   "silent_drop_count": 0,
-  "processing_time_ms": 200.7138729095459,
-  "throughput_records_per_sec": 891.8167807995438,
+  "processing_time_ms": 65.29569625854492,
+  "throughput_records_per_sec": 2741.3751633986926,
   "fn_diagnostics": {
     "FN_CANDIDATE_GENERATION": 0,
     "FN_LOW_SCORE": 0,

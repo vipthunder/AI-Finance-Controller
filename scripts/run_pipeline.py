@@ -6,6 +6,8 @@ import json
 if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8")
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 from src.data_generation.generator import SyntheticDataGenerator
 from src.pipeline.reconciliation_pipeline import ReconciliationPipeline
 from src.evaluation.evaluator import Evaluator
