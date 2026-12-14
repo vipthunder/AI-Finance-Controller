@@ -11,7 +11,7 @@ This project combines **exact matching, fuzzy matching, AI verification, determi
 > **AI proposes. Deterministic controls decide.**
 
 ##  Live Demo
-click to open streamlit app : http://32.236.50.180:8501
+click to open streamlit app :  ai-finance-tg-962676630.ap-southeast-2.elb.amazonaws.com
 
 ---
 
